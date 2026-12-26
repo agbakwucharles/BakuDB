@@ -479,7 +479,8 @@ pub async fn backup(job: &Job, e: Engine, t: &Target, server: &str, o: &BackupOp
         }
         Engine::Redis | Engine::Mongodb => return Err(Error::unsupported(format!("BakuDB has no backups for {}.", e.label()))),
     };
-    std::fs::File::open(tmp.path())?.sync_all()?;
+    // Windows only flushes a file through a handle that may write.
+    std::fs::OpenOptions::new().write(true).open(tmp.path())?.sync_all()?;
     done.bytes = std::fs::metadata(tmp.path())?.len();
     tmp.persist(path).map_err(|e| Error::from(e.error))?;
     Ok(done)

@@ -81,6 +81,8 @@ jobs:
           sudo apt-get install -y postgresql-common redis-server openssh-server libaio1t64 libnuma1 libncurses6 libwebkit2gtk-4.1-dev librsvg2-dev libayatana-appindicator3-dev
           sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
           sudo apt-get install -y postgresql-${{ matrix.postgres }} postgresql-client-${{ matrix.postgres }}
+          # Ubuntu 24.04 renamed this library, and the MySQL archive looks for the old name.
+          sudo ln -sf libaio.so.1t64 /usr/lib/x86_64-linux-gnu/libaio.so.1
           sudo mkdir -p /opt/mysql /opt/mariadb /opt/mongo /run/sshd
           # The archives keep MySQL out of the AppArmor profile, which would forbid a temporary data folder.
           curl -fsSL "https://cdn.mysql.com/archives/mysql-8.4/$MYSQL.tar.xz" | sudo tar -xJ --strip-components=1 -C /opt/mysql
