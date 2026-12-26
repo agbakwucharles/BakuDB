@@ -1,0 +1,114 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  frontend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: yarn }
+      - run: yarn install --frozen-lockfile
+      - run: yarn lint
+      - run: yarn test
+      - run: yarn build
+      - run: yarn audit --groups dependencies --level high
+
+  # Tests that need a server skip themselves here. The databases job runs them.
+  backend:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: yarn }
+      - uses: dtolnay/rust-toolchain@stable
+        with: { components: "clippy, rustfmt" }
+      - uses: Swatinem/rust-cache@v2
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev librsvg2-dev libayatana-appindicator3-dev
+      # rustls uses aws-lc, whose Windows build needs an assembler.
+      - if: runner.os == 'Windows'
+        uses: ilammy/setup-nasm@v1
+      - run: yarn install --frozen-lockfile
+      - run: yarn build
+      - run: cargo fmt --all --check
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo test --workspace --locked
+
+  # Throwaway servers that the tests start themselves, on loopback and in temporary folders
+  databases:
+    strategy:
+      fail-fast: false
+      matrix:
+        postgres: [14, 18]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      BAKUDB_TEST_REQUIRE: 1
+      BAKUDB_TEST_PG: /usr/lib/postgresql/${{ matrix.postgres }}/bin
+      BAKUDB_TEST_MYSQL: /opt/mysql/bin
+      BAKUDB_TEST_MONGO: /opt/mongo/bin
+      MYSQL: mysql-8.4.8-linux-glibc2.28-x86_64
+      MARIADB: mariadb-11.8.5
+      MONGO: mongodb-linux-x86_64-ubuntu2404-8.0.16
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: yarn }
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Install the servers
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-common redis-server openssh-server libaio1t64 libnuma1 libncurses6 libwebkit2gtk-4.1-dev librsvg2-dev libayatana-appindicator3-dev
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y postgresql-${{ matrix.postgres }} postgresql-client-${{ matrix.postgres }}
+          sudo mkdir -p /opt/mysql /opt/mariadb /opt/mongo /run/sshd
+          # The archives keep MySQL out of the AppArmor profile, which would forbid a temporary data folder.
+          curl -fsSL "https://cdn.mysql.com/archives/mysql-8.4/$MYSQL.tar.xz" | sudo tar -xJ --strip-components=1 -C /opt/mysql
+          curl -fsSL "https://archive.mariadb.org/$MARIADB/bintar-linux-systemd-x86_64/$MARIADB-linux-systemd-x86_64.tar.gz" | sudo tar -xz --strip-components=1 -C /opt/mariadb
+          curl -fsSL "https://fastdl.mongodb.org/linux/$MONGO.tgz" | sudo tar -xz --strip-components=1 -C /opt/mongo
+      - run: yarn install --frozen-lockfile
+      - run: yarn build
+      - run: cargo test -p bakudb-core --locked
+      - name: The MySQL tests with MariaDB
+        run: cargo test -p bakudb-core --locked --test mysql --test backup --test compare
+        env:
+          BAKUDB_TEST_MARIADB: /opt/mariadb/bin
+      - name: End-to-end
+        run: |
+          yarn playwright-core install --with-deps chromium
+          cargo build -p bakudb --features devbridge --example devbridge --locked
+          xvfb-run -a yarn e2e
+        env:
+          BAKUDB_SHOTS: e2e-shots
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with: { name: "e2e-shots-${{ matrix.postgres }}", path: e2e-shots, if-no-files-found: ignore }
+
+  advisories:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: taiki-e/install-action@v2
+        with: { tool: cargo-audit }
+      - run: cargo audit
