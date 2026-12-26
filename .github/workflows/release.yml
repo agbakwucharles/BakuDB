@@ -43,7 +43,9 @@ jobs:
       - if: runner.os == 'Windows'
         uses: ilammy/setup-nasm@v1
       - run: yarn install --frozen-lockfile
+      # PowerShell would turn the comma in the list of bundles into a space.
       - run: yarn tauri build --target ${{ matrix.target }} --bundles ${{ matrix.bundles }}
+        shell: bash
         # Add the signing variables here once certificates exist. See docs/INSTALLATION.md.
       - uses: actions/upload-artifact@v4
         with:
