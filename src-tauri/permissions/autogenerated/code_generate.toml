@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-code-generate"
+description = "Enables the code_generate command without any pre-configured scope."
+commands.allow = ["code_generate"]
+
+[[permission]]
+identifier = "deny-code-generate"
+description = "Denies the code_generate command without any pre-configured scope."
+commands.deny = ["code_generate"]

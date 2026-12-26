@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-data-preview"
+description = "Enables the data_preview command without any pre-configured scope."
+commands.allow = ["data_preview"]
+
+[[permission]]
+identifier = "deny-data-preview"
+description = "Denies the data_preview command without any pre-configured scope."
+commands.deny = ["data_preview"]

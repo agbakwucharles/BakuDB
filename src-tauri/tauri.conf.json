@@ -1,0 +1,37 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "BakuDB",
+  "mainBinaryName": "bakudb",
+  "identifier": "app.techwithbaku.bakudb",
+  "build": {
+    "beforeDevCommand": "yarn dev",
+    "devUrl": "http://localhost:1440",
+    "beforeBuildCommand": "yarn build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      { "label": "main", "title": "BakuDB", "width": 1400, "height": 880, "minWidth": 960, "minHeight": 600, "backgroundColor": "#0c0c0d", "dragDropEnabled": false }
+    ],
+    "security": {
+      "csp": "default-src 'none'; script-src 'self'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src ipc: http://ipc.localhost; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+      "dangerousDisableAssetCspModification": ["style-src"],
+      "capabilities": ["main"]
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["app", "dmg", "deb", "rpm", "appimage", "nsis", "msi"],
+    "category": "DeveloperTool",
+    "copyright": "Copyright (c) 2026 TechWithBaku",
+    "license": "MIT",
+    "resources": { "../LICENSE": "LICENSE" },
+    "shortDescription": "Local-first database development and administration studio",
+    "longDescription": "BakuDB connects to PostgreSQL, MySQL, MariaDB, SQLite, Redis and MongoDB. It has no accounts and no telemetry. Everything stays on your computer.",
+    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.ico"],
+    "macOS": { "minimumSystemVersion": "12.0" },
+    "linux": {
+      "deb": { "recommends": ["gnome-keyring | keepassxc | kwalletmanager"] }
+    }
+  }
+}

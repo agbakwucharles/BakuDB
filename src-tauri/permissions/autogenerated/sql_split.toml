@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-sql-split"
+description = "Enables the sql_split command without any pre-configured scope."
+commands.allow = ["sql_split"]
+
+[[permission]]
+identifier = "deny-sql-split"
+description = "Denies the sql_split command without any pre-configured scope."
+commands.deny = ["sql_split"]

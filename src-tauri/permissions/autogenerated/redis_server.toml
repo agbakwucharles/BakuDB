@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-redis-server"
+description = "Enables the redis_server command without any pre-configured scope."
+commands.allow = ["redis_server"]
+
+[[permission]]
+identifier = "deny-redis-server"
+description = "Denies the redis_server command without any pre-configured scope."
+commands.deny = ["redis_server"]

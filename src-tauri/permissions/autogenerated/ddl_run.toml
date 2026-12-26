@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-ddl-run"
+description = "Enables the ddl_run command without any pre-configured scope."
+commands.allow = ["ddl_run"]
+
+[[permission]]
+identifier = "deny-ddl-run"
+description = "Denies the ddl_run command without any pre-configured scope."
+commands.deny = ["ddl_run"]

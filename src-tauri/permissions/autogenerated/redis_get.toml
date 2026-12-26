@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-redis-get"
+description = "Enables the redis_get command without any pre-configured scope."
+commands.allow = ["redis_get"]
+
+[[permission]]
+identifier = "deny-redis-get"
+description = "Denies the redis_get command without any pre-configured scope."
+commands.deny = ["redis_get"]

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-redis-change"
+description = "Enables the redis_change command without any pre-configured scope."
+commands.allow = ["redis_change"]
+
+[[permission]]
+identifier = "deny-redis-change"
+description = "Denies the redis_change command without any pre-configured scope."
+commands.deny = ["redis_change"]

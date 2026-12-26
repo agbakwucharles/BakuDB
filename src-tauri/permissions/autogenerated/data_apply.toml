@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-data-apply"
+description = "Enables the data_apply command without any pre-configured scope."
+commands.allow = ["data_apply"]
+
+[[permission]]
+identifier = "deny-data-apply"
+description = "Denies the data_apply command without any pre-configured scope."
+commands.deny = ["data_apply"]

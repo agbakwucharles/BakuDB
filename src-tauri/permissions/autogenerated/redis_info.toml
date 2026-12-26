@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-redis-info"
+description = "Enables the redis_info command without any pre-configured scope."
+commands.allow = ["redis_info"]
+
+[[permission]]
+identifier = "deny-redis-info"
+description = "Denies the redis_info command without any pre-configured scope."
+commands.deny = ["redis_info"]

@@ -1,0 +1,156 @@
+@import "tailwindcss";
+@import "@xyflow/react/dist/base.css";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme inline {
+  --color-background: var(--background);
+  --color-surface: var(--surface);
+  --color-raised: var(--raised);
+  --color-foreground: var(--foreground);
+  --color-muted: var(--muted);
+  --color-faint: var(--faint);
+  --color-border: var(--border);
+  --color-strong: var(--strong);
+  --color-accent: var(--accent);
+  --color-accent-solid: var(--accent-solid);
+  --color-ok: var(--ok);
+  --color-warn: var(--warn);
+  --color-bad: var(--bad);
+  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", Cantarell, "Noto Sans", Ubuntu, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", "Cascadia Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+}
+
+/* Text pairs meet WCAG AA (4.5:1) on background, surface and raised in both themes. */
+:root {
+  color-scheme: light;
+  --background: #f4f4f5;
+  --surface: #ffffff;
+  --raised: #ececee;
+  --foreground: #18181b;
+  --muted: #55555e;
+  --faint: #65656e;
+  --border: #dcdce0;
+  --strong: #a5a5ae;
+  --accent: #c81e1e;
+  --accent-solid: #cf2222;
+  --ok: #15803d;
+  --warn: #8f5a00;
+  --bad: #b91c1c;
+  --series-1: #257de0;
+  --series-2: #f47230;
+  --series-3: #00b894;
+}
+.dark {
+  color-scheme: dark;
+  --background: #0b0b0c;
+  --surface: #121214;
+  --raised: #1c1c1f;
+  --foreground: #ececef;
+  --muted: #a3a3ad;
+  --faint: #8c8c97;
+  --border: #28282c;
+  --strong: #47474f;
+  --accent: #ff5c5c;
+  --accent-solid: #cf2222;
+  --ok: #3fcf78;
+  --warn: #eab308;
+  --bad: #ff6b6b;
+  --series-1: #338ced;
+  --series-2: #e76624;
+  --series-3: #00a888;
+}
+
+@layer base {
+  * {
+    border-color: var(--border);
+  }
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+  body {
+    background: var(--background);
+    color: var(--foreground);
+    font-family: var(--font-sans);
+    font-size: 13px;
+    line-height: 1.45;
+    overflow: hidden;
+    user-select: none;
+    cursor: default;
+  }
+  input,
+  textarea,
+  .selectable {
+    user-select: text;
+  }
+  :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+  }
+  ::selection {
+    background: color-mix(in srgb, var(--accent) 35%, transparent);
+  }
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: var(--strong);
+    border: 3px solid transparent;
+    background-clip: padding-box;
+    border-radius: 8px;
+  }
+  ::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+}
+
+.recharts-surface:focus,
+.recharts-wrapper:focus,
+.recharts-layer:focus {
+  outline: none;
+}
+.react-flow {
+  --xy-background-color: var(--background);
+}
+.react-flow__handle {
+  width: 1px;
+  height: 1px;
+  min-width: 0;
+  min-height: 0;
+  background: transparent;
+  border: 0;
+}
+.react-flow__edge-textbg {
+  fill: var(--background);
+}
+.react-flow__edge-text {
+  fill: var(--muted);
+  font-size: 11px;
+}
+.react-flow__attribution {
+  display: none;
+}
+
+/* Editor markers */
+.monaco-editor {
+  --vscode-focusBorder: transparent;
+}
+.statement-gutter {
+  border-left: 2px solid var(--accent-solid);
+  margin-left: 4px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+:root:not(.dark) .react-flow {
+  color-scheme: light;
+}

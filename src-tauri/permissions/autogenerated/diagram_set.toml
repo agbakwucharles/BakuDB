@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-diagram-set"
+description = "Enables the diagram_set command without any pre-configured scope."
+commands.allow = ["diagram_set"]
+
+[[permission]]
+identifier = "deny-diagram-set"
+description = "Denies the diagram_set command without any pre-configured scope."
+commands.deny = ["diagram_set"]

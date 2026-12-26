@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-mongo-databases"
+description = "Enables the mongo_databases command without any pre-configured scope."
+commands.allow = ["mongo_databases"]
+
+[[permission]]
+identifier = "deny-mongo-databases"
+description = "Denies the mongo_databases command without any pre-configured scope."
+commands.deny = ["mongo_databases"]

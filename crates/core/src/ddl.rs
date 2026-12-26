@@ -1,0 +1,826 @@
+//! Generates schema statements. Nothing here runs them: the interface shows the plan first.
+
+use crate::{
+    error::{Error, Result},
+    model::*,
+    sql::{
+        dialect::{check_name, list},
+        ident, literal, qualified,
+        split::check_expression,
+    },
+};
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct TableSpec {
+    pub schema: String,
+    pub name: String,
+    pub comment: Option<String>,
+    pub columns: Vec<ColumnDef>,
+    pub primary_key: Option<KeyDef>,
+    pub uniques: Vec<KeyDef>,
+    pub checks: Vec<CheckDef>,
+    pub foreign_keys: Vec<FkDef>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase", rename_all_fields = "camelCase", tag = "op")]
+pub enum Change {
+    CreateSchema {
+        name: String,
+    },
+    DropSchema {
+        name: String,
+        cascade: bool,
+    },
+    CreateTable {
+        table: TableSpec,
+    },
+    RenameTable {
+        schema: String,
+        table: String,
+        to: String,
+    },
+    DropObject {
+        kind: ObjectKind,
+        schema: String,
+        name: String,
+        cascade: bool,
+        #[serde(default)]
+        table: Option<String>,
+        #[serde(default)]
+        arguments: Option<String>,
+    },
+    TruncateTable {
+        schema: String,
+        table: String,
+        cascade: bool,
+    },
+    AddColumn {
+        schema: String,
+        table: String,
+        column: ColumnDef,
+    },
+    /// Renames the column too if the names differ.
+    AlterColumn {
+        schema: String,
+        table: String,
+        from: ColumnDef,
+        to: ColumnDef,
+        #[serde(default)]
+        using: Option<String>,
+    },
+    DropColumn {
+        schema: String,
+        table: String,
+        column: String,
+        cascade: bool,
+    },
+    AddPrimaryKey {
+        schema: String,
+        table: String,
+        key: KeyDef,
+    },
+    AddUnique {
+        schema: String,
+        table: String,
+        key: KeyDef,
+    },
+    AddCheck {
+        schema: String,
+        table: String,
+        check: CheckDef,
+    },
+    AddForeignKey {
+        schema: String,
+        table: String,
+        key: FkDef,
+    },
+    /// `kind` is `primaryKey`, `unique`, `check` or `foreignKey`.
+    DropConstraint {
+        schema: String,
+        table: String,
+        name: String,
+        kind: String,
+    },
+    CreateIndex {
+        schema: String,
+        table: String,
+        name: String,
+        unique: bool,
+        method: Option<String>,
+        columns: Vec<String>,
+        #[serde(default)]
+        filter: Option<String>,
+        #[serde(default)]
+        concurrently: bool,
+    },
+    CreateView {
+        schema: String,
+        name: String,
+        query: String,
+        materialized: bool,
+        replace: bool,
+    },
+    RefreshView {
+        schema: String,
+        name: String,
+    },
+    Comment {
+        schema: String,
+        table: String,
+        column: Option<ColumnDef>,
+        text: Option<String>,
+    },
+}
+
+#[derive(Debug, Clone, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DdlPlan {
+    pub statements: Vec<String>,
+    pub warnings: Vec<String>,
+    /// All statements can run in one transaction.
+    pub transactional: bool,
+    pub destructive: bool,
+}
+
+impl DdlPlan {
+    fn push(&mut self, sql: String) {
+        self.statements.push(sql);
+    }
+    fn warn(&mut self, w: impl Into<String>) {
+        let w = w.into();
+        if !self.warnings.contains(&w) {
+            self.warnings.push(w);
+        }
+    }
+    fn destroys(&mut self, w: impl Into<String>) {
+        self.destructive = true;
+        self.warn(w);
+    }
+    pub fn script(&self) -> String {
+        self.statements.iter().map(|s| format!("{};\n", s.trim_end().trim_end_matches(';'))).collect()
+    }
+}
+
+fn expression(e: Engine, what: &str, text: &str) -> Result<String> {
+    let t = text.trim();
+    if t.is_empty() {
+        return Err(Error::invalid(format!("{what} is empty.")));
+    }
+    check_expression(e, t).map_err(|x| Error::invalid(format!("{what}: {}", x.message.replace("The filter", "It"))))?;
+    Ok(t.to_string())
+}
+
+pub fn column_sql(e: Engine, c: &ColumnDef) -> Result<String> {
+    check_name(&c.name)?;
+    let mut s = format!("{} {}", ident(e, &c.name), expression(e, "The data type", &c.type_name)?);
+    if let Some(g) = c.generated.as_deref().filter(|g| !g.trim().is_empty()) {
+        s.push_str(&format!(" GENERATED ALWAYS AS ({}) STORED", expression(e, "The generated value", g)?));
+    }
+    if !c.nullable {
+        s.push_str(" NOT NULL");
+    } else if e.is_mysql() && c.type_name.to_lowercase().starts_with("timestamp") {
+        s.push_str(" NULL");
+    }
+    match c.identity.as_deref() {
+        Some(kind) if e == Engine::Postgres => {
+            s.push_str(if kind == "always" { " GENERATED ALWAYS AS IDENTITY" } else { " GENERATED BY DEFAULT AS IDENTITY" })
+        }
+        Some(_) if e.is_mysql() => s.push_str(" AUTO_INCREMENT"),
+        _ => {}
+    }
+    if let Some(d) = c.default.as_deref().filter(|d| !d.trim().is_empty()) {
+        s.push_str(&format!(" DEFAULT {}", expression(e, "The default", d)?));
+    }
+    if e.is_mysql()
+        && let Some(t) = &c.comment
+    {
+        s.push_str(&format!(" COMMENT {}", literal(e, t)));
+    }
+    Ok(s)
+}
+
+fn named(e: Engine, name: &Option<String>) -> String {
+    name.as_deref().filter(|n| !n.is_empty()).map(|n| format!("CONSTRAINT {} ", ident(e, n))).unwrap_or_default()
+}
+fn key_sql(e: Engine, kind: &str, k: &KeyDef) -> Result<String> {
+    if k.columns.is_empty() {
+        return Err(Error::invalid(format!("Choose at least one column for the {}.", kind.to_lowercase())));
+    }
+    Ok(format!("{}{kind} ({})", named(e, &k.name), list(e, &k.columns)))
+}
+fn check_sql(e: Engine, c: &CheckDef) -> Result<String> {
+    Ok(format!("{}CHECK ({})", named(e, &c.name), expression(e, "The check", &c.expression)?))
+}
+pub fn fk_sql(e: Engine, k: &FkDef) -> Result<String> {
+    if k.columns.is_empty() || k.columns.len() != k.ref_columns.len() {
+        return Err(Error::invalid("A foreign key needs the same number of columns on both sides."));
+    }
+    // SQLite foreign keys cannot leave their database file, so the schema is not written.
+    let target = if e == Engine::Sqlite { ident(e, &k.ref_table) } else { qualified(e, &k.ref_schema, &k.ref_table) };
+    let mut s = format!("{}FOREIGN KEY ({}) REFERENCES {target} ({})", named(e, &k.name), list(e, &k.columns), list(e, &k.ref_columns));
+    for (event, action) in [("UPDATE", &k.on_update), ("DELETE", &k.on_delete)] {
+        if let Some(a) = action.as_deref().filter(|a| !a.is_empty() && *a != "NO ACTION") {
+            if !["RESTRICT", "CASCADE", "SET NULL", "SET DEFAULT"].contains(&a) {
+                return Err(Error::invalid(format!("“{a}” is not a foreign key action.")));
+            }
+            s.push_str(&format!(" ON {event} {a}"));
+        }
+    }
+    Ok(s)
+}
+
+/// `inline_fks` is off when tables reference each other and the keys follow later.
+pub fn create_table(e: Engine, t: &TableSpec, inline_fks: bool) -> Result<String> {
+    check_name(&t.name)?;
+    if t.columns.is_empty() {
+        return Err(Error::invalid("A table needs at least one column."));
+    }
+    // SQLite numbers rows automatically only for a column declared exactly like this.
+    let auto = t.primary_key.as_ref().filter(|k| e == Engine::Sqlite && k.columns.len() == 1).and_then(|k| {
+        t.columns.iter().find(|c| c.name == k.columns[0] && c.identity.is_some() && c.type_name.eq_ignore_ascii_case("integer"))
+    });
+    let mut lines = Vec::new();
+    for c in &t.columns {
+        lines.push(if auto.is_some_and(|a| a.name == c.name) {
+            format!("{} INTEGER PRIMARY KEY AUTOINCREMENT", ident(e, &c.name))
+        } else {
+            column_sql(e, c)?
+        });
+    }
+    if let Some(k) = t.primary_key.as_ref().filter(|k| auto.is_none() && !k.columns.is_empty()) {
+        lines.push(key_sql(e, "PRIMARY KEY", k)?);
+    }
+    for k in &t.uniques {
+        lines.push(key_sql(e, "UNIQUE", k)?);
+    }
+    for c in &t.checks {
+        lines.push(check_sql(e, c)?);
+    }
+    if inline_fks {
+        for k in &t.foreign_keys {
+            lines.push(fk_sql(e, k)?);
+        }
+    }
+    let mut s = format!("CREATE TABLE {} (\n  {}\n)", qualified(e, &t.schema, &t.name), lines.join(",\n  "));
+    if e.is_mysql()
+        && let Some(c) = &t.comment
+    {
+        s.push_str(&format!(" COMMENT={}", literal(e, c)));
+    }
+    Ok(s)
+}
+
+fn comments(e: Engine, t: &TableSpec) -> Vec<String> {
+    if e != Engine::Postgres {
+        return vec![];
+    }
+    let table = qualified(e, &t.schema, &t.name);
+    let mut out = Vec::new();
+    if let Some(c) = t.comment.as_deref().filter(|c| !c.is_empty()) {
+        out.push(format!("COMMENT ON TABLE {table} IS {}", literal(e, c)));
+    }
+    for c in &t.columns {
+        if let Some(text) = c.comment.as_deref().filter(|c| !c.is_empty()) {
+            out.push(format!("COMMENT ON COLUMN {table}.{} IS {}", ident(e, &c.name), literal(e, text)));
+        }
+    }
+    out
+}
+
+impl From<&TableDetail> for TableSpec {
+    fn from(t: &TableDetail) -> Self {
+        Self {
+            schema: t.schema.clone(),
+            name: t.name.clone(),
+            comment: t.comment.clone(),
+            columns: t.columns.clone(),
+            primary_key: t.primary_key.clone(),
+            uniques: t.uniques.clone(),
+            checks: t.checks.clone(),
+            foreign_keys: t.foreign_keys.clone(),
+        }
+    }
+}
+
+/// Statements that recreate a table or view. SQLite and MySQL keep the original text, which is more exact.
+pub fn create_statements(e: Engine, t: &TableDetail, inline_fks: bool) -> Result<Vec<String>> {
+    let mut out = Vec::new();
+    let body = t.definition.as_deref().map(|d| d.trim().trim_end_matches(';').to_string());
+    match (t.kind.as_str(), body) {
+        ("view", Some(d)) if e == Engine::Postgres => out.push(format!("CREATE VIEW {} AS\n{d}", qualified(e, &t.schema, &t.name))),
+        ("materializedView", Some(d)) => out.push(format!("CREATE MATERIALIZED VIEW {} AS\n{d}", qualified(e, &t.schema, &t.name))),
+        (_, Some(d)) if e != Engine::Postgres => out.push(d),
+        _ => out.push(create_table(e, &t.into(), inline_fks)?),
+    }
+    if t.kind != "view" {
+        for k in &t.other_constraints {
+            out.push(format!("ALTER TABLE {} ADD CONSTRAINT {} {}", qualified(e, &t.schema, &t.name), ident(e, &k.name), k.definition));
+        }
+        // MySQL's stored statement already contains the indexes.
+        if !e.is_mysql() {
+            out.extend(
+                t.indexes
+                    .iter()
+                    .filter(|i| !i.constraint && !i.definition.is_empty())
+                    .map(|i| i.definition.trim_end_matches(';').to_string()),
+            );
+        }
+        out.extend(comments(e, &t.into()));
+    }
+    out.extend(t.triggers.iter().map(|x| x.definition.trim().trim_end_matches(';').to_string()));
+    Ok(out)
+}
+
+/// The sequences behind `serial` columns, as written in the default, with their column
+pub fn serial_sequences(t: &TableDetail) -> Vec<(String, String)> {
+    let find = |c: &ColumnDef| {
+        let rest = c.default.as_deref()?.strip_prefix("nextval('")?;
+        let name = rest.strip_suffix("'::regclass)")?;
+        // The name is an SQL text, so quotes in it are doubled.
+        Some((name.replace("''", "'"), c.name.clone()))
+    };
+    t.columns.iter().filter_map(find).collect()
+}
+
+pub fn create_script(e: Engine, t: &TableDetail) -> String {
+    let mut s = String::new();
+    let serial = if e == Engine::Postgres { serial_sequences(t) } else { vec![] };
+    for (seq, _) in &serial {
+        s.push_str(&format!("CREATE SEQUENCE IF NOT EXISTS {seq};\n\n"));
+    }
+    match t.kind.as_str() {
+        "foreignTable" => s.push_str("-- This is a foreign table. Its server and options are not part of this script.\n"),
+        "partitionedTable" => {
+            s.push_str("-- This table is partitioned. The partition key and the partitions are not part of this script.\n")
+        }
+        _ => {}
+    }
+    match create_statements(e, t, true) {
+        Ok(list) => s.push_str(&list.iter().map(|x| format!("{x};")).collect::<Vec<_>>().join("\n\n")),
+        Err(x) => s.push_str(&format!("-- {}", x.message)),
+    }
+    for (seq, column) in &serial {
+        s.push_str(&format!("\n\nALTER SEQUENCE {seq} OWNED BY {}.{};", qualified(e, &t.schema, &t.name), ident(e, column)));
+    }
+    s
+}
+
+/// The outcome of running generated statements
+#[derive(Debug, Clone, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DdlDone {
+    pub ran: usize,
+    pub error: Option<Error>,
+    /// The statement that failed
+    pub failed: Option<String>,
+    /// Nothing was changed, because of an error or because this was a trial.
+    pub rolled_back: bool,
+    /// Statements before the error stay in effect.
+    pub partial: bool,
+}
+
+/// Runs statements the user has seen and confirmed. A trial undoes everything at the end.
+pub async fn run(
+    s: &mut dyn crate::adapter::Session,
+    before: &[String],
+    statements: &[String],
+    after: &[String],
+    transactional: bool,
+    trial: bool,
+) -> Result<DdlDone> {
+    if trial && !transactional {
+        return Err(Error::unsupported("These statements commit by themselves, so they cannot be tried out."));
+    }
+    let mut done = DdlDone::default();
+    for b in before {
+        s.run(b, 0).await?;
+    }
+    if transactional {
+        s.exec("BEGIN", &[]).await?;
+    }
+    for sql in statements {
+        match s.run(sql, 0).await {
+            Ok(_) => done.ran += 1,
+            Err(e) => {
+                (done.error, done.failed) = (Some(e), Some(sql.clone()));
+                break;
+            }
+        }
+    }
+    if transactional {
+        let undo = trial || done.error.is_some();
+        match s.exec(if undo { "ROLLBACK" } else { "COMMIT" }, &[]).await {
+            Err(e) if done.error.is_none() => done.error = Some(e),
+            _ => {}
+        }
+        done.rolled_back = undo;
+    } else {
+        done.partial = done.error.is_some() && done.ran > 0;
+    }
+    for a in after {
+        match s.run(a, 1).await {
+            Ok(o) if !o.rows.is_empty() && done.error.is_none() => {
+                done.error = Some(Error::new(crate::error::Kind::Database, format!("{a} found problems after the change.")))
+            }
+            Err(e) if done.error.is_none() => done.error = Some(e),
+            _ => {}
+        }
+    }
+    Ok(done)
+}
+
+pub fn plan(e: Engine, changes: &[Change]) -> Result<DdlPlan> {
+    let mut p = DdlPlan { transactional: !e.is_mysql(), ..Default::default() };
+    if e.is_mysql() {
+        p.warn(format!("{} commits each schema statement at once. If one fails, the earlier ones stay in effect.", e.label()));
+    }
+    for c in changes {
+        one(e, c, &mut p)?;
+    }
+    if p.statements.is_empty() {
+        return Err(Error::invalid("Nothing was changed."));
+    }
+    Ok(p)
+}
+
+fn sqlite_cannot(what: &str) -> Error {
+    Error::unsupported(format!("SQLite cannot {what} in an existing table."))
+        .hint("Create a new table with the wanted structure, copy the rows with INSERT … SELECT, then rename it.")
+}
+
+fn one(e: Engine, c: &Change, p: &mut DdlPlan) -> Result<()> {
+    let q = |s: &str, t: &str| qualified(e, s, t);
+    let cascade = |c: bool| if c && e == Engine::Postgres { " CASCADE" } else { "" };
+    match c {
+        Change::CreateSchema { name } => {
+            check_name(name)?;
+            if e == Engine::Sqlite {
+                return Err(Error::unsupported("SQLite has no schemas."));
+            }
+            p.push(format!("CREATE SCHEMA {}", ident(e, name)));
+        }
+        Change::DropSchema { name, cascade: all } => {
+            if e == Engine::Sqlite {
+                return Err(Error::unsupported("SQLite has no schemas."));
+            }
+            p.push(format!("DROP SCHEMA {}{}", ident(e, name), cascade(*all)));
+            p.destroys(if *all || e.is_mysql() {
+                format!("Every table and all data in “{name}” will be deleted.")
+            } else {
+                format!("The schema “{name}” will be deleted. This fails while it still contains objects.")
+            });
+        }
+        Change::CreateTable { table } => {
+            p.push(create_table(e, table, true)?);
+            comments(e, table).into_iter().for_each(|c| p.push(c));
+        }
+        Change::RenameTable { schema, table, to } => {
+            check_name(to)?;
+            if e.is_mysql() {
+                p.push(format!("RENAME TABLE {} TO {}", q(schema, table), q(schema, to)));
+            } else {
+                p.push(format!("ALTER TABLE {} RENAME TO {}", q(schema, table), ident(e, to)));
+            }
+            p.warn("Queries, functions and applications that use the old name will stop working.");
+        }
+        Change::DropObject { kind, schema, name, cascade: all, table, arguments } => {
+            use ObjectKind::*;
+            let full = q(schema, name);
+            let on = || table.as_deref().map(|t| q(schema, t)).ok_or_else(|| Error::invalid("The table of this object is not known."));
+            let sql = match kind {
+                Table => format!("DROP TABLE {full}"),
+                View => format!("DROP VIEW {full}"),
+                MaterializedView => format!("DROP MATERIALIZED VIEW {full}"),
+                Sequence => format!("DROP SEQUENCE {full}"),
+                Type => format!("DROP TYPE {full}"),
+                Extension => format!("DROP EXTENSION {}", ident(e, name)),
+                Index if e.is_mysql() => format!("DROP INDEX {} ON {}", ident(e, name), on()?),
+                Index => format!("DROP INDEX {full}"),
+                Trigger if e == Engine::Postgres => format!("DROP TRIGGER {} ON {}", ident(e, name), on()?),
+                Trigger => format!("DROP TRIGGER {full}"),
+                Function | Procedure => {
+                    let args = arguments.as_deref().filter(|_| e == Engine::Postgres).unwrap_or("");
+                    if !args.is_empty() {
+                        check_expression(e, args)?;
+                    }
+                    format!("DROP {} {full}{args}", if *kind == Function { "FUNCTION" } else { "PROCEDURE" })
+                }
+                Event => format!("DROP EVENT {full}"),
+            };
+            p.push(format!("{sql}{}", cascade(*all && *kind != Index)));
+            p.destroys(match kind {
+                Table => format!("The table “{name}” and all of its rows will be deleted."),
+                _ => format!("“{name}” will be deleted."),
+            });
+            if *all && e == Engine::Postgres {
+                p.warn("CASCADE also deletes every object that depends on it.");
+            }
+        }
+        Change::TruncateTable { schema, table, cascade: all } => {
+            let t = q(schema, table);
+            p.push(if e == Engine::Sqlite { format!("DELETE FROM {t}") } else { format!("TRUNCATE TABLE {t}{}", cascade(*all)) });
+            p.destroys(format!("Every row of “{table}” will be deleted."));
+            if *all && e == Engine::Postgres {
+                p.warn("CASCADE also empties every table that references it.");
+            }
+        }
+        Change::AddColumn { schema, table, column } => {
+            p.push(format!("ALTER TABLE {} ADD COLUMN {}", q(schema, table), column_sql(e, column)?));
+            if e == Engine::Postgres
+                && let Some(text) = column.comment.as_deref().filter(|c| !c.is_empty())
+            {
+                p.push(format!("COMMENT ON COLUMN {}.{} IS {}", q(schema, table), ident(e, &column.name), literal(e, text)));
+            }
+            if !column.nullable && column.default.is_none() && column.identity.is_none() && column.generated.is_none() {
+                p.warn("A required column without a default can only be added while the table is empty.");
+            }
+            lock_warning(e, p);
+        }
+        Change::AlterColumn { schema, table, from, to, using } => alter_column(e, p, &q(schema, table), from, to, using.as_deref())?,
+        Change::DropColumn { schema, table, column, cascade: all } => {
+            p.push(format!("ALTER TABLE {} DROP COLUMN {}{}", q(schema, table), ident(e, column), cascade(*all)));
+            p.destroys(format!("The column “{column}” and its values will be deleted."));
+        }
+        Change::AddPrimaryKey { schema, table, key } => add(e, p, &q(schema, table), "a primary key", key_sql(e, "PRIMARY KEY", key)?)?,
+        Change::AddUnique { schema, table, key } => {
+            if e == Engine::Sqlite {
+                // A unique index has the same effect.
+                let name = key.name.clone().filter(|n| !n.is_empty()).unwrap_or_else(|| format!("{table}_{}_key", key.columns.join("_")));
+                p.push(format!("CREATE UNIQUE INDEX {} ON {} ({})", q(schema, &name), ident(e, table), list(e, &key.columns)));
+            } else {
+                add(e, p, &q(schema, table), "a unique constraint", key_sql(e, "UNIQUE", key)?)?;
+            }
+            p.warn("This fails if the table already contains duplicates.");
+        }
+        Change::AddCheck { schema, table, check } => {
+            add(e, p, &q(schema, table), "a check", check_sql(e, check)?)?;
+            p.warn("This fails if existing rows do not pass the check.");
+        }
+        Change::AddForeignKey { schema, table, key } => {
+            add(e, p, &q(schema, table), "a foreign key", fk_sql(e, key)?)?;
+            p.warn("This fails if existing rows have no matching record.");
+        }
+        Change::DropConstraint { schema, table, name, kind } => {
+            let t = q(schema, table);
+            p.push(match (e, kind.as_str()) {
+                (Engine::Sqlite, _) => return Err(sqlite_cannot("remove a constraint")),
+                (Engine::Postgres | Engine::Mariadb, k) if e == Engine::Postgres || k == "check" => {
+                    format!("ALTER TABLE {t} DROP CONSTRAINT {}", ident(e, name))
+                }
+                (_, "primaryKey") => format!("ALTER TABLE {t} DROP PRIMARY KEY"),
+                (_, "foreignKey") => format!("ALTER TABLE {t} DROP FOREIGN KEY {}", ident(e, name)),
+                (_, "check") => format!("ALTER TABLE {t} DROP CHECK {}", ident(e, name)),
+                _ => format!("ALTER TABLE {t} DROP INDEX {}", ident(e, name)),
+            });
+            p.destroys(format!("The constraint “{name}” will no longer protect the data."));
+        }
+        Change::CreateIndex { schema, table, name, unique, method, columns, filter, concurrently } => {
+            check_name(name)?;
+            if columns.is_empty() {
+                return Err(Error::invalid("Choose at least one column for the index."));
+            }
+            let unique_word = if *unique { "UNIQUE " } else { "" };
+            let using = match method.as_deref().filter(|m| !m.is_empty()) {
+                Some(m) if m.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') => format!(" USING {m}"),
+                Some(m) => return Err(Error::invalid(format!("“{m}” is not an index method."))),
+                None => String::new(),
+            };
+            let filter = match filter.as_deref().filter(|f| !f.trim().is_empty()) {
+                Some(_) if e.is_mysql() => return Err(Error::unsupported(format!("{} has no partial indexes.", e.label()))),
+                Some(f) => format!(" WHERE {}", expression(e, "The index condition", f)?),
+                None => String::new(),
+            };
+            let cols = list(e, columns);
+            match e {
+                Engine::Postgres => {
+                    let c = if *concurrently { "CONCURRENTLY " } else { "" };
+                    p.push(format!("CREATE {unique_word}INDEX {c}{} ON {}{using} ({cols}){filter}", ident(e, name), q(schema, table)));
+                    if *concurrently {
+                        p.transactional = false;
+                        p.warn(
+                            "CONCURRENTLY cannot run in a transaction. If it fails, an invalid index stays behind and has to be dropped.",
+                        );
+                    } else {
+                        p.warn("Writing to the table is blocked until the index is built. CONCURRENTLY avoids that.");
+                    }
+                }
+                Engine::Sqlite => p.push(format!("CREATE {unique_word}INDEX {} ON {} ({cols}){filter}", q(schema, name), ident(e, table))),
+                _ => p.push(format!("CREATE {unique_word}INDEX {}{using} ON {} ({cols})", ident(e, name), q(schema, table))),
+            }
+        }
+        Change::CreateView { schema, name, query, materialized, replace } => {
+            check_name(name)?;
+            let list = crate::sql::split(e, query);
+            let [st] = list.as_slice() else { return Err(Error::invalid("A view needs exactly one query.")) };
+            let full = q(schema, name);
+            let sql = match (*materialized, *replace, e) {
+                (true, _, Engine::Postgres) => format!("CREATE MATERIALIZED VIEW {full} AS\n{}", st.text),
+                (true, ..) => return Err(Error::unsupported(format!("{} has no materialized views.", e.label()))),
+                (_, true, Engine::Sqlite) => {
+                    p.push(format!("DROP VIEW IF EXISTS {full}"));
+                    format!("CREATE VIEW {full} AS\n{}", st.text)
+                }
+                (_, r, _) => format!("CREATE {}VIEW {full} AS\n{}", if r { "OR REPLACE " } else { "" }, st.text),
+            };
+            p.push(sql);
+        }
+        Change::RefreshView { schema, name } => {
+            p.push(format!("REFRESH MATERIALIZED VIEW {}", q(schema, name)));
+            p.warn("The view cannot be read until the refresh is finished.");
+        }
+        Change::Comment { schema, table, column, text } => {
+            let value = text.as_deref().filter(|t| !t.is_empty());
+            let t = q(schema, table);
+            match (e, column) {
+                (Engine::Postgres, c) => {
+                    let target = c.as_ref().map_or(format!("TABLE {t}"), |c| format!("COLUMN {t}.{}", ident(e, &c.name)));
+                    p.push(format!("COMMENT ON {target} IS {}", value.map_or("NULL".into(), |v| literal(e, v))));
+                }
+                (Engine::Sqlite, _) => return Err(Error::unsupported("SQLite does not store comments.")),
+                (_, None) => p.push(format!("ALTER TABLE {t} COMMENT = {}", literal(e, value.unwrap_or("")))),
+                (_, Some(c)) => {
+                    let c = ColumnDef { comment: value.map(Into::into), ..c.clone() };
+                    p.push(format!("ALTER TABLE {t} MODIFY COLUMN {}", column_sql(e, &c)?));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+fn lock_warning(e: Engine, p: &mut DdlPlan) {
+    if e == Engine::Postgres {
+        p.warn("ALTER TABLE locks the table. Other queries on it wait until this is finished.");
+    } else if e.is_mysql() {
+        p.warn("Depending on the change, the server may copy the whole table and block writing meanwhile.");
+    }
+}
+
+fn add(e: Engine, p: &mut DdlPlan, table: &str, what: &str, definition: String) -> Result<()> {
+    if e == Engine::Sqlite {
+        return Err(sqlite_cannot(&format!("add {what}")));
+    }
+    p.push(format!("ALTER TABLE {table} ADD {definition}"));
+    lock_warning(e, p);
+    Ok(())
+}
+
+fn alter_column(e: Engine, p: &mut DdlPlan, table: &str, from: &ColumnDef, to: &ColumnDef, using: Option<&str>) -> Result<()> {
+    check_name(&to.name)?;
+    let clean = |d: &Option<String>| d.as_deref().map(str::trim).filter(|d| !d.is_empty()).map(String::from);
+    let retyped = from.type_name.trim() != to.type_name.trim();
+    let (old_default, new_default) = (clean(&from.default), clean(&to.default));
+    let other = retyped || from.nullable != to.nullable || old_default != new_default;
+    if from.name != to.name {
+        p.push(format!("ALTER TABLE {table} RENAME COLUMN {} TO {}", ident(e, &from.name), ident(e, &to.name)));
+        p.warn("Queries, functions and applications that use the old column name will stop working.");
+    }
+    let name = ident(e, &to.name);
+    if other && e == Engine::Sqlite {
+        return Err(sqlite_cannot("change the type, the default or NOT NULL of a column"));
+    }
+    if e == Engine::Postgres {
+        let kind = |c: &ColumnDef| c.identity.as_deref().map(|k| if k == "always" { "ALWAYS" } else { "BY DEFAULT" });
+        // A column has an identity or a default, so one goes before the other comes.
+        if kind(from).is_some() && kind(to).is_none() {
+            p.push(format!("ALTER TABLE {table} ALTER COLUMN {name} DROP IDENTITY"));
+        }
+        let mut actions = Vec::new();
+        if retyped {
+            let using = match using.filter(|u| !u.trim().is_empty()) {
+                Some(u) => format!(" USING {}", expression(e, "The conversion", u)?),
+                None => String::new(),
+            };
+            // The old default may not fit the new type.
+            if old_default.is_some() {
+                actions.push(format!("ALTER COLUMN {name} DROP DEFAULT"));
+            }
+            actions.push(format!("ALTER COLUMN {name} TYPE {}{using}", expression(e, "The data type", &to.type_name)?));
+        }
+        if from.nullable != to.nullable {
+            actions.push(format!("ALTER COLUMN {name} {} NOT NULL", if to.nullable { "DROP" } else { "SET" }));
+        }
+        if old_default != new_default || (retyped && new_default.is_some()) {
+            actions.push(match &new_default {
+                Some(d) => format!("ALTER COLUMN {name} SET DEFAULT {}", expression(e, "The default", d)?),
+                None => format!("ALTER COLUMN {name} DROP DEFAULT"),
+            });
+        }
+        if !actions.is_empty() {
+            actions.dedup();
+            p.push(format!("ALTER TABLE {table}\n  {}", actions.join(",\n  ")));
+        }
+        match (kind(from), kind(to)) {
+            (None, Some(k)) => {
+                p.push(format!("ALTER TABLE {table} ALTER COLUMN {name} ADD GENERATED {k} AS IDENTITY"));
+                p.warn(format!(
+                    "The numbers of “{}” start at 1. If the table has rows, set the next one with ALTER COLUMN … RESTART.",
+                    to.name
+                ));
+            }
+            (Some(a), Some(b)) if a != b => p.push(format!("ALTER TABLE {table} ALTER COLUMN {name} SET GENERATED {b}")),
+            _ => {}
+        }
+        if clean(&from.comment) != clean(&to.comment) {
+            p.push(format!("COMMENT ON COLUMN {table}.{name} IS {}", clean(&to.comment).map_or("NULL".into(), |c| literal(e, &c))));
+        }
+    } else if e.is_mysql() && (other || clean(&from.comment) != clean(&to.comment)) {
+        let full = ColumnDef { comment: clean(&to.comment), ..to.clone() };
+        p.push(format!("ALTER TABLE {table} MODIFY COLUMN {}", column_sql(e, &full)?));
+    }
+    if retyped {
+        p.destroys("Changing the type rewrites the column. Values can be rounded or cut, or the change can fail.");
+    }
+    if from.nullable && !to.nullable {
+        p.warn("This fails if the column already contains empty (NULL) values.");
+    }
+    if other {
+        lock_warning(e, p);
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn col(name: &str, t: &str) -> ColumnDef {
+        ColumnDef { name: name.into(), type_name: t.into(), nullable: true, ..Default::default() }
+    }
+    fn sql(e: Engine, c: Change) -> Vec<String> {
+        plan(e, &[c]).unwrap().statements
+    }
+
+    #[test]
+    fn creates_tables_with_quoted_names() {
+        let t = TableSpec {
+            schema: "s".into(),
+            name: "we\"ird".into(),
+            columns: vec![
+                ColumnDef { nullable: false, identity: Some("always".into()), ..col("id", "bigint") },
+                ColumnDef { default: Some("'x'".into()), ..col("a", "text") },
+            ],
+            primary_key: Some(KeyDef { name: None, columns: vec!["id".into()] }),
+            ..Default::default()
+        };
+        assert_eq!(
+            create_table(Engine::Postgres, &t, true).unwrap(),
+            "CREATE TABLE \"s\".\"we\"\"ird\" (\n  \"id\" bigint NOT NULL GENERATED ALWAYS AS IDENTITY,\n  \"a\" text DEFAULT 'x',\n  PRIMARY KEY (\"id\")\n)"
+        );
+        let mut lite = t.clone();
+        lite.columns[0].type_name = "INTEGER".into();
+        assert!(create_table(Engine::Sqlite, &lite, true).unwrap().contains("\"id\" INTEGER PRIMARY KEY AUTOINCREMENT,"));
+    }
+
+    #[test]
+    fn fragments_cannot_add_statements() {
+        for bad in ["int; drop table x", "int) ; --", "int /*"] {
+            let c = Change::AddColumn { schema: "s".into(), table: "t".into(), column: col("a", bad) };
+            assert!(plan(Engine::Postgres, &[c]).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn alters_only_what_changed() {
+        let from = ColumnDef { default: Some("1".into()), ..col("a", "integer") };
+        let to = ColumnDef { nullable: false, ..from.clone() };
+        let c = |to: ColumnDef| Change::AlterColumn { schema: "s".into(), table: "t".into(), from: from.clone(), to, using: None };
+        assert_eq!(sql(Engine::Postgres, c(to.clone())), ["ALTER TABLE \"s\".\"t\"\n  ALTER COLUMN \"a\" SET NOT NULL"]);
+        assert_eq!(sql(Engine::Mysql, c(to)), ["ALTER TABLE `s`.`t` MODIFY COLUMN `a` integer NOT NULL DEFAULT 1"]);
+        assert_eq!(
+            sql(Engine::Sqlite, c(ColumnDef { name: "b".into(), ..from.clone() })),
+            ["ALTER TABLE \"s\".\"t\" RENAME COLUMN \"a\" TO \"b\""]
+        );
+        assert!(plan(Engine::Sqlite, &[c(ColumnDef { type_name: "text".into(), ..from.clone() })]).is_err());
+        assert!(plan(Engine::Postgres, &[c(from.clone())]).is_err(), "no change");
+        let numbered = ColumnDef { nullable: false, default: None, identity: Some("always".into()), ..from.clone() };
+        assert_eq!(
+            sql(Engine::Postgres, c(numbered.clone())),
+            [
+                "ALTER TABLE \"s\".\"t\"\n  ALTER COLUMN \"a\" SET NOT NULL,\n  ALTER COLUMN \"a\" DROP DEFAULT",
+                "ALTER TABLE \"s\".\"t\" ALTER COLUMN \"a\" ADD GENERATED ALWAYS AS IDENTITY"
+            ]
+        );
+    }
+
+    #[test]
+    fn warns_about_data_loss_and_commits() {
+        let p = plan(Engine::Mysql, &[Change::DropColumn { schema: "s".into(), table: "t".into(), column: "a".into(), cascade: false }])
+            .unwrap();
+        assert!(p.destructive && !p.transactional && p.warnings.len() == 2);
+        let c = Change::CreateIndex {
+            schema: "s".into(),
+            table: "t".into(),
+            name: "i".into(),
+            unique: false,
+            method: None,
+            columns: vec!["a".into()],
+            filter: None,
+            concurrently: true,
+        };
+        assert!(!plan(Engine::Postgres, &[c]).unwrap().transactional);
+    }
+}

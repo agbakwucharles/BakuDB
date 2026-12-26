@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-mongo-explain"
+description = "Enables the mongo_explain command without any pre-configured scope."
+commands.allow = ["mongo_explain"]
+
+[[permission]]
+identifier = "deny-mongo-explain"
+description = "Denies the mongo_explain command without any pre-configured scope."
+commands.deny = ["mongo_explain"]

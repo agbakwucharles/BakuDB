@@ -1,0 +1,2 @@
+# Errors carry a hint, a position and data for the interface. They are rare, so their size does not matter.
+large-error-threshold = 256

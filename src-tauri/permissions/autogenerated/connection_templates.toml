@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-connection-templates"
+description = "Enables the connection_templates command without any pre-configured scope."
+commands.allow = ["connection_templates"]
+
+[[permission]]
+identifier = "deny-connection-templates"
+description = "Denies the connection_templates command without any pre-configured scope."
+commands.deny = ["connection_templates"]

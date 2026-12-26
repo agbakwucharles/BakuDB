@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-url-parse"
+description = "Enables the url_parse command without any pre-configured scope."
+commands.allow = ["url_parse"]
+
+[[permission]]
+identifier = "deny-url-parse"
+description = "Denies the url_parse command without any pre-configured scope."
+commands.deny = ["url_parse"]

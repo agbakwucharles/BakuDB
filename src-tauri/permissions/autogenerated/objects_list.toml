@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-objects-list"
+description = "Enables the objects_list command without any pre-configured scope."
+commands.allow = ["objects_list"]
+
+[[permission]]
+identifier = "deny-objects-list"
+description = "Denies the objects_list command without any pre-configured scope."
+commands.deny = ["objects_list"]

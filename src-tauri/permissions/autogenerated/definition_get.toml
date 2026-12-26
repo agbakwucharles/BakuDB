@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-definition-get"
+description = "Enables the definition_get command without any pre-configured scope."
+commands.allow = ["definition_get"]
+
+[[permission]]
+identifier = "deny-definition-get"
+description = "Denies the definition_get command without any pre-configured scope."
+commands.deny = ["definition_get"]

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-host-trust"
+description = "Enables the host_trust command without any pre-configured scope."
+commands.allow = ["host_trust"]
+
+[[permission]]
+identifier = "deny-host-trust"
+description = "Denies the host_trust command without any pre-configured scope."
+commands.deny = ["host_trust"]

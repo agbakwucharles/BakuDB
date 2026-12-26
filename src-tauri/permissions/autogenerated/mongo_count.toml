@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-mongo-count"
+description = "Enables the mongo_count command without any pre-configured scope."
+commands.allow = ["mongo_count"]
+
+[[permission]]
+identifier = "deny-mongo-count"
+description = "Denies the mongo_count command without any pre-configured scope."
+commands.deny = ["mongo_count"]

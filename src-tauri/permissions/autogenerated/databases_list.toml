@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-databases-list"
+description = "Enables the databases_list command without any pre-configured scope."
+commands.allow = ["databases_list"]
+
+[[permission]]
+identifier = "deny-databases-list"
+description = "Denies the databases_list command without any pre-configured scope."
+commands.deny = ["databases_list"]

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-ddl-plan"
+description = "Enables the ddl_plan command without any pre-configured scope."
+commands.allow = ["ddl_plan"]
+
+[[permission]]
+identifier = "deny-ddl-plan"
+description = "Denies the ddl_plan command without any pre-configured scope."
+commands.deny = ["ddl_plan"]

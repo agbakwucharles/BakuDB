@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-role-privileges"
+description = "Enables the role_privileges command without any pre-configured scope."
+commands.allow = ["role_privileges"]
+
+[[permission]]
+identifier = "deny-role-privileges"
+description = "Denies the role_privileges command without any pre-configured scope."
+commands.deny = ["role_privileges"]

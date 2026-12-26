@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-data-count"
+description = "Enables the data_count command without any pre-configured scope."
+commands.allow = ["data_count"]
+
+[[permission]]
+identifier = "deny-data-count"
+description = "Denies the data_count command without any pre-configured scope."
+commands.deny = ["data_count"]

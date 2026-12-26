@@ -1,0 +1,24 @@
+target
+node_modules
+dist
+src-tauri/gen
+.DS_Store
+*.log
+
+# Secrets and local data
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+id_rsa*
+id_ed25519*
+*.sqlite
+*.sqlite-*
+*.db
+*.db-*
+.idea/
+.vscode/
+Thumbs.db
