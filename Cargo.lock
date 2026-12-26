@@ -406,7 +406,7 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "bakudb-core",
- "base64 0.22.1",
+ "base64 0.23.1",
  "keyring",
  "log",
  "rusqlite",
@@ -430,7 +430,7 @@ name = "bakudb-core"
 version = "0.1.0"
 dependencies = [
  "async-trait",
- "base64 0.22.1",
+ "base64 0.23.1",
  "bson",
  "bytes",
  "calamine",
