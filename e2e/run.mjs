@@ -39,8 +39,11 @@ const cell = (text) => panel.getByRole("gridcell", { name: text, exact: typeof t
 const see = (text, scope = page) => scope.getByText(text).first().waitFor();
 const gone = (what) => what.waitFor({ state: "hidden" });
 const pick = async (label, option, scope = panel) => {
-  await scope.getByRole("combobox", { name: label, exact: true }).click();
+  const box = scope.getByRole("combobox", { name: label, exact: true });
+  await box.click();
   await page.getByRole("option", { name: option }).first().click();
+  // The list gives the focus back a moment after it closes. A key pressed before that would open it again.
+  await until(`${label} has the focus again`, () => box.evaluate((x) => x === document.activeElement));
 };
 let n = 0;
 const shot = async (name) => shots && page.screenshot({ path: join(shots, `${String(++n).padStart(2, "0")}-${name}.png`) });
@@ -185,7 +188,8 @@ const steps = {
     await run("select pg_sleep(60);", "Mod+Enter");
     await see(/^Running/, page.getByRole("contentinfo"));
     await press("Mod+.");
-    await see(/cancel/i, panel);
+    // Not in the panel, where the Cancel button has the same word. A statement that still runs keeps the next one from starting.
+    await see(/^Cancelled/, page.getByRole("contentinfo"));
     // Limits are visible.
     await run("select * from generate_series(1, 100000) g;", "Mod+Enter");
     await see(/more rows|first [\d,]+ rows/i, panel);
