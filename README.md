@@ -18,7 +18,7 @@ BakuDB is a desktop app for working with databases: browse and edit data, write 
 
 Everything stays on your computer. There is no account, no cloud service, no telemetry and no subscription. BakuDB is open source under the [MIT license](LICENSE), by TechWithBaku, as part of Baku Tools.
 
-> **Status: 0.1, first release.** It has been run and tested on macOS (Apple silicon) with PostgreSQL 14, 18 and 19, MySQL 8.4, MariaDB 13.1, SQLite, Redis 8 and MongoDB 8. It has not been run on Linux or Windows yet. [docs/STATUS.md](docs/STATUS.md) lists exactly what has been verified.
+> **Status: 0.1, first release.** It has been run and tested on macOS (Apple silicon) with PostgreSQL 14, 18 and 19, MySQL 8.4, MariaDB 13.1, SQLite, Redis 8 and MongoDB 8. On Linux and Windows, CI builds the code and runs the tests, but nobody has tried the app by hand. [docs/STATUS.md](docs/STATUS.md) lists exactly what has been verified.
 
 ## What it does
 

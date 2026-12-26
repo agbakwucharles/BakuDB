@@ -48,7 +48,7 @@ On macOS 27 with Apple silicon.
 - The packaged app starts from its disk image, restores its tabs, shows the editor, and stops cleanly when macOS asks it to.
 - Storing, reading and deleting a password in the real Keychain.
 - The Intel build starts under Rosetta, and the core tests pass as an Intel build.
-- The whole app passes type and lint checks for Linux and Windows. This does not include linking or the C libraries.
+- CI builds the code and runs the Rust tests on Linux, macOS and Windows. The tests with database servers and the end-to-end scenarios run on Linux.
 - `yarn audit` finds nothing. `cargo audit` finds no vulnerability, and three unmaintained packages that only Linux uses.
 
 ### Speed
@@ -67,11 +67,11 @@ The backend used at most 166 MB of memory. Scrolling through 100,000 rows stayed
 
 ## Not verified
 
-- **Linux and Windows.** The app has not been run or linked on either, and their installers have not been built.
+- **Linux and Windows.** Nobody has used the app window on either, and their installers have not been built.
 - **Managed providers.** Supabase, Neon, Railway and Amazon RDS were not tested, only the way their URLs and poolers are recognized.
 - **By hand in the packaged app:** system file dialogs, the menu, the question before quitting, and signing in to a database. The code behind them is covered by the tests above.
 - **Other versions** of the databases, PostgreSQL replicas, Redis Cluster and Sentinel, and MongoDB replica sets.
-- **GitHub workflows.** Written, but never run.
+- **The release workflow.** Written, but never run. The CI workflow runs on every push.
 
 ## Known limitations
 
