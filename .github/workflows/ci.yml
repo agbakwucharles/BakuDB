@@ -100,7 +100,7 @@ jobs:
           xvfb-run -a yarn e2e
         env:
           BAKUDB_SHOTS: e2e-shots
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: failure()
         with: { name: "e2e-shots-${{ matrix.postgres }}", path: e2e-shots, if-no-files-found: ignore }
 
