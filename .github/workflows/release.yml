@@ -10,6 +10,10 @@ on:
 permissions:
   contents: read
 
+# On Windows the TLS library then uses assembled objects that it ships, instead of needing NASM.
+env:
+  AWS_LC_SYS_PREBUILT_NASM: 1
+
 jobs:
   build:
     strategy:
@@ -23,8 +27,8 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with: { node-version: 22, cache: yarn }
       - uses: dtolnay/rust-toolchain@stable
         with: { targets: "${{ matrix.target }}" }
@@ -39,15 +43,12 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev librsvg2-dev libayatana-appindicator3-dev patchelf file
-      # rustls uses aws-lc, whose Windows build needs an assembler.
-      - if: runner.os == 'Windows'
-        uses: ilammy/setup-nasm@v1
       - run: yarn install --frozen-lockfile
       # PowerShell would turn the comma in the list of bundles into a space.
       - run: yarn tauri build --target ${{ matrix.target }} --bundles ${{ matrix.bundles }}
         shell: bash
         # Add the signing variables here once certificates exist. See docs/INSTALLATION.md.
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.target }}
           if-no-files-found: error
@@ -66,12 +67,12 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with: { node-version: 22, cache: yarn }
       - uses: dtolnay/rust-toolchain@stable
       - run: yarn install --frozen-lockfile
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with: { path: files, merge-multiple: true }
       - run: |
           mkdir release

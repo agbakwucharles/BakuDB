@@ -20,7 +20,7 @@ All systems need [Rust](https://rustup.rs) 1.95 or later, Node.js 22 or later, a
 | Debian, Ubuntu | `sudo apt install build-essential curl file patchelf libwebkit2gtk-4.1-dev librsvg2-dev libayatana-appindicator3-dev` |
 | Fedora | `sudo dnf install @development-tools curl file patchelf webkit2gtk4.1-devel librsvg2-devel libappindicator-gtk3-devel` |
 | RHEL 10 | The Fedora packages. Some come from EPEL. |
-| Windows | Visual Studio Build Tools with the C++ workload, and [NASM](https://www.nasm.us) |
+| Windows | Visual Studio Build Tools with the C++ workload, and either [NASM](https://www.nasm.us) or `AWS_LC_SYS_PREBUILT_NASM=1` |
 
 The commands for Linux and Windows follow [Tauri's list](https://v2.tauri.app/start/prerequisites/) and have not been tried for BakuDB yet.
 

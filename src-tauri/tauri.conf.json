@@ -29,7 +29,7 @@
     "shortDescription": "Local-first database development and administration studio",
     "longDescription": "BakuDB connects to PostgreSQL, MySQL, MariaDB, SQLite, Redis and MongoDB. It has no accounts and no telemetry. Everything stays on your computer.",
     "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.ico"],
-    "macOS": { "minimumSystemVersion": "12.0" },
+    "macOS": { "minimumSystemVersion": "12.0", "signingIdentity": "-" },
     "linux": {
       "deb": { "recommends": ["gnome-keyring | keepassxc | kwalletmanager"] }
     }

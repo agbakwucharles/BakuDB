@@ -11,13 +11,17 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+# On Windows the TLS library then uses assembled objects that it ships, instead of needing NASM.
+env:
+  AWS_LC_SYS_PREBUILT_NASM: 1
+
 jobs:
   frontend:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with: { node-version: 22, cache: yarn }
       - run: yarn install --frozen-lockfile
       - run: yarn lint
@@ -34,8 +38,8 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with: { node-version: 22, cache: yarn }
       - uses: dtolnay/rust-toolchain@stable
         with: { components: "clippy, rustfmt" }
@@ -44,9 +48,6 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev librsvg2-dev libayatana-appindicator3-dev
-      # rustls uses aws-lc, whose Windows build needs an assembler.
-      - if: runner.os == 'Windows'
-        uses: ilammy/setup-nasm@v1
       - run: yarn install --frozen-lockfile
       - run: yarn build
       - run: cargo fmt --all --check
@@ -70,8 +71,8 @@ jobs:
       MARIADB: mariadb-11.8.5
       MONGO: mongodb-linux-x86_64-ubuntu2404-8.0.16
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with: { node-version: 22, cache: yarn }
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
@@ -102,7 +103,7 @@ jobs:
           xvfb-run -a yarn e2e
         env:
           BAKUDB_SHOTS: e2e-shots
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: failure()
         with: { name: "e2e-shots-${{ matrix.postgres }}", path: e2e-shots, if-no-files-found: ignore }
 
@@ -110,7 +111,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: taiki-e/install-action@v2
         with: { tool: cargo-audit }
       - run: cargo audit
